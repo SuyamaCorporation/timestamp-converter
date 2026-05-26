@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>タイムスタンプ即変換</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .glow {
+    box-shadow: 0 0 24px rgba(34, 211, 238, 0.4);
+  }
+  @keyframes pulse-tick {
+    0%, 100% { color: #67e8f9; }
+    50%      { color: #a5f3fc; }
+  }
+  .live-tick { animation: pulse-tick 1s ease-in-out infinite; }
+  .copy-btn { transition: transform 0.15s; }
+  .copy-btn:active { transform: scale(0.92); }
+  @keyframes flash-good {
+    0%   { background: #67e8f9; }
+    100% { background: #1e293b; }
+  }
+  .flash { animation: flash-good 0.6s ease-out; }
+</style>
+</head>
+<body class="min-h-screen bg-slate-900 text-cyan-100 py-6 px-4">
+<main class="max-w-3xl mx-auto">
+  <header class="mb-6 text-center">
+    <h1 class="text-3xl font-bold text-cyan-300">⏱ タイムスタンプ即変換</h1>
+    <p class="text-sm text-cyan-400 mt-1">UTC / JST / Unix秒 / 相対 を相互変換</p>
+  </header>
+
+  <section class="bg-slate-800 rounded-2xl glow p-5 mb-4">
+    <label class="block text-xs text-cyan-400 mb-1">入力（自由形式: ISO / Unix秒 / Unixミリ秒 / now）</label>
+    <input id="src" type="text" value="now" autocomplete="off" spellcheck="false"
+      class="w-full mono bg-slate-900 border border-cyan-700 rounded-lg px-4 py-3 text-xl text-cyan-100 focus:outline-none focus:border-cyan-400"
+      aria-label="入力時刻" />
+    <p id="err" class="text-xs text-red-400 mt-1 hidden">解析失敗</p>
+  </section>
+
+  <section class="space-y-3 mb-6">
+    <div class="bg-slate-800 rounded-xl p-4 flex items-center gap-3">
+      <div class="flex-1">
+        <div class="text-xs text-cyan-400 mb-1">UTC ISO</div>
+        <div id="utc" class="mono text-lg text-cyan-100 break-all">—</div>
+      </div>
+      <button class="copy-btn px-3 py-2 bg-cyan-700 hover:bg-cyan-600 text-white rounded" data-copy="utc" aria-label="UTCコピー">📋</button>
+    </div>
+    <div class="bg-slate-800 rounded-xl p-4 flex items-center gap-3">
+      <div class="flex-1">
+        <div class="text-xs text-cyan-400 mb-1">JST (Asia/Tokyo)</div>
+        <div id="jst" class="mono text-lg text-cyan-100 break-all">—</div>
+      </div>
+      <button class="copy-btn px-3 py-2 bg-cyan-700 hover:bg-cyan-600 text-white rounded" data-copy="jst" aria-label="JSTコピー">📋</button>
+    </div>
+    <div class="bg-slate-800 rounded-xl p-4 flex items-center gap-3">
+      <div class="flex-1">
+        <div class="text-xs text-cyan-400 mb-1">Unix秒</div>
+        <div id="unix" class="mono text-lg text-cyan-100">—</div>
+      </div>
+      <button class="copy-btn px-3 py-2 bg-cyan-700 hover:bg-cyan-600 text-white rounded" data-copy="unix" aria-label="Unix秒コピー">📋</button>
+    </div>
+    <div class="bg-slate-800 rounded-xl p-4 flex items-center gap-3">
+      <div class="flex-1">
+        <div class="text-xs text-cyan-400 mb-1">Unixミリ秒</div>
+        <div id="unixms" class="mono text-lg text-cyan-100">—</div>
+      </div>
+      <button class="copy-btn px-3 py-2 bg-cyan-700 hover:bg-cyan-600 text-white rounded" data-copy="unixms" aria-label="Unixミリ秒コピー">📋</button>
+    </div>
+    <div class="bg-slate-800 rounded-xl p-4 flex items-center gap-3">
+      <div class="flex-1">
+        <div class="text-xs text-cyan-400 mb-1">相対時刻（現在を基準）</div>
+        <div id="rel" class="mono text-lg live-tick">—</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="bg-slate-800 rounded-xl p-4 mb-4">
+    <h2 class="text-cyan-300 font-bold mb-2">⚡ クイック入力</h2>
+    <div class="flex flex-wrap gap-2">
+      <button class="quick px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-sm" data-q="now">now</button>
+      <button class="quick px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-sm" data-q="+1h">+1h</button>
+      <button class="quick px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-sm" data-q="+1d">+1d</button>
+      <button class="quick px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-sm" data-q="-1h">-1h</button>
+      <button class="quick px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-sm" data-q="-1d">-1d</button>
+      <button class="quick px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-sm" data-q="0">epoch</button>
+    </div>
+  </section>
+
+  <section class="bg-slate-800 rounded-xl p-4">
+    <h2 class="text-cyan-300 font-bold mb-2">🕘 履歴 (直近10件)</h2>
+    <ol id="hist" class="text-xs mono text-cyan-200 space-y-1"></ol>
+    <p id="histEmpty" class="text-xs text-slate-500">空</p>
+  </section>
+
+  <footer class="text-center text-xs text-slate-500 mt-6">データは localStorage に保存されます</footer>
+</main>
+
+<script>
+const KEY = 'timestamp-converter:history';
+
+function parseInput(text) {
+  text = text.trim();
+  if (!text) return null;
+  if (/^now$/i.test(text)) return new Date();
+  let m;
+  if (m = text.match(/^([+-])(\d+)([smhd])$/i)) {
+    const sign = m[1] === '+' ? 1 : -1;
+    const n = parseInt(m[2], 10);
+    const mult = { s: 1000, m: 60000, h: 3600000, d: 86400000 }[m[3].toLowerCase()];
+    return new Date(Date.now() + sign * n * mult);
+  }
+  if (/^\d{10,11}$/.test(text)) return new Date(parseInt(text, 10) * 1000);
+  if (/^\d{13,14}$/.test(text)) return new Date(parseInt(text, 10));
+  if (/^\d+$/.test(text)) {
+    const n = parseInt(text, 10);
+    return new Date(n < 1e11 ? n * 1000 : n);
+  }
+  const d = new Date(text);
+  return isNaN(d.getTime()) ? null : d;
+}
+function fmtJST(d) {
+  const z = new Date(d.getTime() + 9 * 3600 * 1000);
+  const pad = (n, l = 2) => String(n).padStart(l, '0');
+  return `${z.getUTCFullYear()}-${pad(z.getUTCMonth()+1)}-${pad(z.getUTCDate())} ${pad(z.getUTCHours())}:${pad(z.getUTCMinutes())}:${pad(z.getUTCSeconds())} +09:00`;
+}
+function fmtRel(d) {
+  const diff = (d.getTime() - Date.now()) / 1000;
+  const abs = Math.abs(diff);
+  const sign = diff >= 0 ? '後' : '前';
+  if (abs < 60) return `${Math.floor(abs)}秒${sign}`;
+  if (abs < 3600) return `${Math.floor(abs/60)}分${sign}`;
+  if (abs < 86400) return `${(abs/3600).toFixed(1)}時間${sign}`;
+  if (abs < 86400*30) return `${(abs/86400).toFixed(1)}日${sign}`;
+  return `${(abs/(86400*30)).toFixed(1)}ヶ月${sign}`;
+}
+
+let currentDate = null;
+function convert() {
+  const src = document.getElementById('src').value;
+  const err = document.getElementById('err');
+  const d = parseInput(src);
+  if (!d) {
+    err.classList.remove('hidden');
+    ['utc','jst','unix','unixms','rel'].forEach(id => document.getElementById(id).textContent = '—');
+    currentDate = null;
+    return;
+  }
+  err.classList.add('hidden');
+  currentDate = d;
+  document.getElementById('utc').textContent = d.toISOString();
+  document.getElementById('jst').textContent = fmtJST(d);
+  document.getElementById('unix').textContent = Math.floor(d.getTime() / 1000);
+  document.getElementById('unixms').textContent = d.getTime();
+  document.getElementById('rel').textContent = fmtRel(d);
+  saveHistory(src);
+}
+function saveHistory(s) {
+  if (!s || s === 'now') return;
+  const arr = JSON.parse(localStorage.getItem(KEY) || '[]');
+  if (arr[0] === s) return;
+  arr.unshift(s);
+  arr.splice(10);
+  localStorage.setItem(KEY, JSON.stringify(arr));
+  renderHistory();
+}
+function renderHistory() {
+  const arr = JSON.parse(localStorage.getItem(KEY) || '[]');
+  const list = document.getElementById('hist');
+  const empty = document.getElementById('histEmpty');
+  list.innerHTML = '';
+  if (arr.length === 0) { empty.style.display = ''; return; }
+  empty.style.display = 'none';
+  arr.forEach(s => {
+    const li = document.createElement('li');
+    li.textContent = s;
+    li.className = 'cursor-pointer hover:text-cyan-300';
+    li.tabIndex = 0;
+    li.addEventListener('click', () => { document.getElementById('src').value = s; convert(); });
+    li.addEventListener('keydown', (e) => { if (e.key === 'Enter') { document.getElementById('src').value = s; convert(); } });
+    list.appendChild(li);
+  });
+}
+document.getElementById('src').addEventListener('input', convert);
+document.querySelectorAll('.quick').forEach(b => b.addEventListener('click', () => {
+  document.getElementById('src').value = b.dataset.q;
+  convert();
+}));
+document.querySelectorAll('.copy-btn').forEach(b => b.addEventListener('click', () => {
+  const target = document.getElementById(b.dataset.copy);
+  navigator.clipboard?.writeText(target.textContent).then(
+    () => {
+      target.parentElement.parentElement.classList.add('flash');
+      setTimeout(() => target.parentElement.parentElement.classList.remove('flash'), 600);
+    }
+  );
+}));
+convert();
+renderHistory();
+setInterval(() => {
+  if (currentDate) document.getElementById('rel').textContent = fmtRel(currentDate);
+}, 1000);
+</script>
+</body>
+</html>
